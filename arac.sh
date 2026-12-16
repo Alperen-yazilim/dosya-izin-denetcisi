@@ -1,6 +1,6 @@
 #!/bin/bash
 # arac.sh - Basit dosya izin denetçisi (başlangıç iskeleti)
-# Kullanım: ./arac.sh --tara | --rapor | --chmod | --chown | --sablon | --cron-ekle | --cron-sil | --yardim
+# Kullanım: ./arac.sh --tara | --rapor | --chmod | --chown | --sablon | --cron-ekle | --cron-sil | --tui | --gui | --yardim
 
 # ---------- Ayarlar ----------
 # Önce varsa ayar dosyasını oku (arac.conf, betikle aynı klasörde)
@@ -39,6 +39,8 @@ kullanim() {
     echo "  --sablon   $HEDEF_DIZIN içine $DIZIN_IZNI/$DOSYA_IZNI izin şablonunu uygular"
     echo "  --cron-ekle  Raporu crontab'a ekler ($CRON_ZAMANI)"
     echo "  --cron-sil   Raporu crontab'dan kaldırır"
+    echo "  --tui      Terminal arayüzünü (whiptail) açar"
+    echo "  --gui      Grafik arayüzü (zenity) açar"
     echo "  --yardim   Bu mesajı gösterir"
 }
 
@@ -168,13 +170,16 @@ sahip_degistir() {
 
 # ---------- İzin şablonu uygulama ----------
 # Dizinlere DIZIN_IZNI, dosyalara DOSYA_IZNI verir. Önce onay ister.
+# "onayli" parametresiyle çağrılırsa soru sormaz (onayı arayüz alır).
 sablon_uygula() {
     dizin_kontrol || return 1
 
-    read -r -p "$HEDEF_DIZIN içindeki tüm izinler değişecek. Emin misiniz? (e/h): " cevap
-    if [ "$cevap" != "e" ]; then
-        echo "İptal edildi."
-        return 0
+    if [ "$1" != "onayli" ]; then
+        read -r -p "$HEDEF_DIZIN içindeki tüm izinler değişecek. Emin misiniz? (e/h): " cevap
+        if [ "$cevap" != "e" ]; then
+            echo "İptal edildi."
+            return 0
+        fi
     fi
 
     # .git klasörü ve betiğin kendisi şablonun dışında tutulur
@@ -232,6 +237,109 @@ cron_sil() {
     log_yaz "Cron silindi"
 }
 
+# ---------- Arayüz yardımcıları ----------
+# TUI ve GUI aynı menüyü kullanır. Aşağıdaki küçük fonksiyonlar
+# KIP değişkenine bakarak whiptail veya zenity penceresi açar.
+KIP=""
+
+# Kullanıcıdan bir metin ister, cevabı ekrana yazar
+arayuz_sor() {
+    if [ "$KIP" = "tui" ]; then
+        whiptail --title "Dosya İzin Denetçisi" --inputbox "$1" 10 70 3>&1 1>&2 2>&3
+    else
+        zenity --entry --title "Dosya İzin Denetçisi" --text "$1" 2> /dev/null
+    fi
+}
+
+# Evet/hayır sorusu sorar
+arayuz_onay() {
+    if [ "$KIP" = "tui" ]; then
+        whiptail --title "Onay" --yesno "$1" 10 70
+    else
+        zenity --question --title "Onay" --text "$1" 2> /dev/null
+    fi
+}
+
+# Bir işlemin çıktısını pencerede gösterir
+arayuz_goster() {
+    if [ "$KIP" = "tui" ]; then
+        whiptail --title "Sonuç" --scrolltext --msgbox "$1" 20 76
+    else
+        echo "$1" | zenity --text-info --title "Sonuç" --width 700 --height 450 2> /dev/null
+    fi
+}
+
+# Ana menüyü gösterir, seçilen numarayı ekrana yazar
+arayuz_menu() {
+    # MENU dizisinden "numara açıklama" çiftleri oluştur
+    liste=()
+    for i in "${!MENU[@]}"; do
+        liste+=("$((i + 1))" "${MENU[$i]}")
+    done
+
+    if [ "$KIP" = "tui" ]; then
+        whiptail --title "Dosya İzin Denetçisi" --menu "Dizin: $HEDEF_DIZIN" 20 70 10 \
+            "${liste[@]}" 3>&1 1>&2 2>&3
+    else
+        zenity --list --title "Dosya İzin Denetçisi" --text "Dizin: $HEDEF_DIZIN" \
+            --column "No" --column "İşlem" --width 450 --height 400 \
+            "${liste[@]}" 2> /dev/null
+    fi
+}
+
+# Menüdeki işlemler (sıra numaraları aşağıdaki case ile aynı)
+MENU=("Riskli dosyaları tara" "Rapor oluştur" "Dosya iznini değiştir (chmod)"
+      "Dosya sahibini değiştir (chown)" "İzin şablonu uygula" "Cron'a ekle"
+      "Cron'dan kaldır" "Çıkış")
+
+# ---------- Menü döngüsü (TUI ve GUI ortak) ----------
+menu_calistir() {
+    KIP="$1"
+
+    # Gerekli program kurulu mu?
+    if [ "$KIP" = "tui" ] && ! command -v whiptail > /dev/null; then
+        echo "Hata: whiptail bulunamadı. Kurmak için: sudo apt install whiptail"
+        log_yaz "HATA: whiptail bulunamadı"
+        return 1
+    fi
+    if [ "$KIP" = "gui" ] && ! command -v zenity > /dev/null; then
+        echo "Hata: zenity bulunamadı. Kurmak için: sudo apt install zenity"
+        log_yaz "HATA: zenity bulunamadı"
+        return 1
+    fi
+
+    log_yaz "Arayüz açıldı: $KIP"
+
+    while true; do
+        # İptal veya pencereyi kapatma döngüden çıkarır
+        secim=$(arayuz_menu) || break
+
+        case "$secim" in
+            1) sonuc=$(riskli_tara) ;;
+            2) sonuc=$(izin_raporu) ;;
+            3)
+                dosya=$(arayuz_sor "Dosya yolu:") || continue
+                izin=$(arayuz_sor "Yeni izin (ör. 644):") || continue
+                sonuc=$(izin_degistir "$dosya" "$izin")
+                ;;
+            4)
+                dosya=$(arayuz_sor "Dosya yolu:") || continue
+                kullanici=$(arayuz_sor "Yeni sahip (kullanıcı adı):") || continue
+                sonuc=$(sahip_degistir "$dosya" "$kullanici")
+                ;;
+            5)
+                arayuz_onay "$HEDEF_DIZIN içindeki tüm izinler değişecek. Emin misiniz?" || continue
+                sonuc=$(sablon_uygula onayli)
+                ;;
+            6) sonuc=$(cron_ekle) ;;
+            7) sonuc=$(cron_sil) ;;
+            *) break ;;
+        esac
+
+        arayuz_goster "$sonuc"
+    done
+}
+
 # ---------- Ana bölüm: parametreye göre işlem seç ----------
 case "$1" in
     --tara)
@@ -262,6 +370,12 @@ case "$1" in
         ;;
     --cron-sil)
         cron_sil
+        ;;
+    --tui)
+        menu_calistir tui
+        ;;
+    --gui)
+        menu_calistir gui
         ;;
     --yardim|-h)
         kullanim
