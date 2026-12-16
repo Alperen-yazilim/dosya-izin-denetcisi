@@ -1,6 +1,6 @@
 #!/bin/bash
 # arac.sh - Basit dosya izin denetçisi (başlangıç iskeleti)
-# Kullanım: ./arac.sh --tara | --rapor | --chmod | --chown | --sablon | --yardim
+# Kullanım: ./arac.sh --tara | --rapor | --chmod | --chown | --sablon | --cron-ekle | --cron-sil | --yardim
 
 # ---------- Ayarlar ----------
 # Önce varsa ayar dosyasını oku (arac.conf, betikle aynı klasörde)
@@ -15,6 +15,10 @@ RAPOR_DOSYASI="${RAPOR_DOSYASI:-$BETIK_DIZINI/izin_raporu.txt}" # rapor dosyası
 LOG_DOSYASI="${LOG_DOSYASI:-$BETIK_DIZINI/arac.log}" # log dosyası
 DIZIN_IZNI="${DIZIN_IZNI:-755}"   # şablonda dizinlere verilecek izin
 DOSYA_IZNI="${DOSYA_IZNI:-644}"   # şablonda dosyalara verilecek izin
+CRON_ZAMANI="${CRON_ZAMANI:-0 9 * * *}"  # raporun otomatik alınacağı zaman (her gün 09:00)
+
+# Crontab satırını tanımak için kullanılan işaret
+CRON_ISARETI="# arac-izin-raporu"
 
 # Taranacak risk türleri (Bash dizisi)
 RISK_TURLERI=("yazilabilir" "sahipsiz" "calistirilabilir")
@@ -33,6 +37,8 @@ kullanim() {
     echo "  --chmod DOSYA IZIN       Dosyanın iznini değiştirir (ör. 644)"
     echo "  --chown DOSYA KULLANICI  Dosyanın sahibini değiştirir (root gerekir)"
     echo "  --sablon   $HEDEF_DIZIN içine $DIZIN_IZNI/$DOSYA_IZNI izin şablonunu uygular"
+    echo "  --cron-ekle  Raporu crontab'a ekler ($CRON_ZAMANI)"
+    echo "  --cron-sil   Raporu crontab'dan kaldırır"
     echo "  --yardim   Bu mesajı gösterir"
 }
 
@@ -179,6 +185,53 @@ sablon_uygula() {
     log_yaz "Şablon uygulandı: $HEDEF_DIZIN"
 }
 
+# ---------- Cron işlemleri ----------
+cron_kontrol() {
+    if ! command -v crontab > /dev/null; then
+        echo "Hata: crontab bulunamadı. Kurmak için: sudo apt install cron"
+        log_yaz "HATA: crontab bulunamadı"
+        return 1
+    fi
+}
+
+# Rapor işlevini crontab'a ekler
+cron_ekle() {
+    cron_kontrol || return 1
+
+    # Zaten ekliyse tekrar ekleme
+    if crontab -l 2>/dev/null | grep -q "$CRON_ISARETI"; then
+        echo "Rapor zaten crontab'da ekli."
+        return 0
+    fi
+
+    satir="$CRON_ZAMANI \"$BETIK_DIZINI/arac.sh\" --rapor $CRON_ISARETI"
+
+    # Eski satırları koru, yenisini sona ekle
+    if (crontab -l 2>/dev/null; echo "$satir") | crontab - 2>> "$LOG_DOSYASI"; then
+        echo "Crontab'a eklendi: $satir"
+        log_yaz "Cron eklendi: $CRON_ZAMANI"
+    else
+        echo "Hata: crontab'a eklenemedi"
+        log_yaz "HATA: cron eklenemedi"
+        return 1
+    fi
+}
+
+# Bu araca ait satırı crontab'dan siler
+cron_sil() {
+    cron_kontrol || return 1
+
+    if ! crontab -l 2>/dev/null | grep -q "$CRON_ISARETI"; then
+        echo "Crontab'da bu araca ait satır yok."
+        return 0
+    fi
+
+    # İşaretli satır dışındaki her şeyi geri yaz
+    crontab -l 2>/dev/null | grep -v "$CRON_ISARETI" | crontab - 2>> "$LOG_DOSYASI"
+    echo "Crontab'dan kaldırıldı."
+    log_yaz "Cron silindi"
+}
+
 # ---------- Ana bölüm: parametreye göre işlem seç ----------
 case "$1" in
     --tara)
@@ -203,6 +256,12 @@ case "$1" in
         ;;
     --sablon)
         sablon_uygula
+        ;;
+    --cron-ekle)
+        cron_ekle
+        ;;
+    --cron-sil)
+        cron_sil
         ;;
     --yardim|-h)
         kullanim
