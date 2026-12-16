@@ -57,7 +57,7 @@ sudo ./arac.sh --chown dosya.txt ali    # sahip değiştirir
 ./arac.sh --tui
 ```
 
-*(ekran görüntüsü)*
+![TUI ana menü](SSler/Ekran%20görüntüsü%202026-12-16%20175521.png)
 
 ### GUI kipi
 
@@ -65,7 +65,7 @@ sudo ./arac.sh --chown dosya.txt ali    # sahip değiştirir
 ./arac.sh --gui
 ```
 
-*(ekran görüntüsü)*
+![GUI ana menü](SSler/Ekran%20görüntüsü%202026-12-16%20175545.png)
 
 ## Ayarlar
 
