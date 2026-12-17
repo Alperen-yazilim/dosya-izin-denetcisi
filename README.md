@@ -31,7 +31,7 @@ dizine hazır bir izin şablonu uygular ve sonuçları rapor dosyasına yazar.
 
 ```bash
 sudo apt install cron whiptail zenity
-git clone <depo-adresi>
+git clone https://github.com/Alperen-yazilim/dosya-izin-denetcisi
 cd <depo-klasoru>
 chmod +x arac.sh
 ```
